@@ -34,8 +34,12 @@ const { theme, problems } = makeColors({
   },
 })
 
-// Satu ubin kawung: empat daun kolang-kaling bergaris tepi mengarah ke sudut,
-// dengan titik di tengah. Saat diulang, sudut ubin membentuk bunga kawung juga.
+// Latar berupa scene SVG: aplikasi desktop dan HP sama-sama menggambarnya.
+// Warna dasar cokelat soga dengan motif krem, seperti kain batik sogan; panel
+// aplikasi diberi kaca buram di atasnya supaya tulisan tetap terbaca.
+const SOGA = '#6b4423'
+const KREM = '#e9d8b8'
+
 const leaf = (x0: number, y0: number, x1: number, y1: number, r: number) =>
   `M${x0} ${y0}A${r} ${r} 0 0 1 ${x1} ${y1}A${r} ${r} 0 0 1 ${x0} ${y0}Z`
 const kawungLeaf = (sx: number, sy: number) => {
@@ -46,29 +50,27 @@ const kawungLeaf = (sx: number, sy: number) => {
   const [g, h] = p(19)
   return leaf(a, b, c, d, 20) + leaf(e, f, g, h, 20)
 }
-const KAWUNG = [
-  { d: 'M0 0H48V48H0Z', color: 'surface-0' },
-  {
-    d: [kawungLeaf(-1, -1), kawungLeaf(1, -1), kawungLeaf(-1, 1), kawungLeaf(1, 1)].join('') +
-      'M21.5 24a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z',
-    color: 'border',
-  },
-] as const
+const KAWUNG_TILE =
+  `<path fill-rule="evenodd" fill="${KREM}" d="` +
+  [kawungLeaf(-1, -1), kawungLeaf(1, -1), kawungLeaf(-1, 1), kawungLeaf(1, 1)].join('') +
+  'M21.5 24a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z"/>'
 
-// Satu ubin parang: lereng diagonal dengan dua garis tepi, rangkaian huruf S
-// (bilah parang) di tengahnya, dan belah ketupat mlinjon di antara lereng.
-// Setiap garis punya kembaran bergeser 48 supaya sambungan antarubin rapi.
-const PARANG = [
-  { d: 'M0 0H48V48H0Z', color: 'surface-0' },
-  { d: 'M0 36L36 0M12 48L48 12M0 12L12 0M36 48L48 36', strokeWidth: 1.5, color: 'border' },
-  { d: 'M0 48C11 47 13 25 24 24C35 23 37 1 48 0', strokeWidth: 2.5, color: 'border' },
-  { d: 'M36 31L41 36L36 41L31 36ZM12 7L17 12L12 17L7 12Z', color: 'border' },
-] as const
+const PARANG_TILE =
+  `<g fill="none" stroke="${KREM}">` +
+  '<path stroke-width="1.5" d="M0 36L36 0M12 48L48 12M0 12L12 0M36 48L48 36"/>' +
+  '<path stroke-width="2.5" d="M0 48C11 47 13 25 24 24C35 23 37 1 48 0"/>' +
+  `</g><path fill="${KREM}" d="M36 31L41 36L36 41L31 36ZM12 7L17 12L12 17L7 12Z"/>`
+
+const scene = (tile: number, art: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice">` +
+  `<defs><pattern id="m" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse">` +
+  `<svg viewBox="0 0 48 48" width="${tile}" height="${tile}"><g opacity="0.55">${art}</g></svg>` +
+  `</pattern></defs><rect width="600" height="600" fill="${SOGA}"/><rect width="600" height="600" fill="url(#m)"/></svg>`
 
 type Motif = 'kawung' | 'parang'
-const MOTIFS: Record<Motif, ThemeSetArgs['backdrop']> = {
-  kawung: { vector: { viewBox: 48, size: [56, 56], repeat: true, paths: KAWUNG } },
-  parang: { vector: { viewBox: 48, size: [64, 64], repeat: true, paths: PARANG } },
+const SCENES: Record<Motif, string> = {
+  kawung: scene(64, KAWUNG_TILE),
+  parang: scene(72, PARANG_TILE),
 }
 const isMotif = (value: unknown): value is Motif => value === 'kawung' || value === 'parang'
 
@@ -98,7 +100,7 @@ const STYLE: ThemeSetArgs['style'] = {
 const MOTIF_KEY = 'motif'
 
 const apply = async ($: EngineInterface, motif: Motif) => {
-  const base: ThemeSetArgs = { colors: theme, backdrop: MOTIFS[motif] }
+  const base: ThemeSetArgs = { colors: theme, backdrop: { scene: motif, glass: {} } }
   let set
   try {
     set = await $.theme.set({ ...base, style: STYLE })
@@ -108,12 +110,26 @@ const apply = async ($: EngineInterface, motif: Motif) => {
     set = await $.theme.set(base)
   }
 
-  if (!set.isDrawn) {
-    $.ui.status(set.reason)
-  }
+  lastStatus = set.isDrawn
+    ? 'aplikasi yang tersambung menyatakan bisa menggambar tema'
+    : `tema tidak digambar: ${set.reason}`
 }
 
+// Hasil pemasangan tema terakhir, untuk ditampilkan oleh /batik.
+let lastStatus = 'tema belum dipasang'
+
 export const register: Register = on => {
+  on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
+    const motif = e.props.scene
+    if ((e.surface !== 'desktop' && e.surface !== 'mobile') || !isMotif(motif)) {
+      return next(e)
+    }
+
+    const { Svg } = $.ui.resolve(e)
+
+    return <Svg source={SCENES[motif]} alt={`Latar batik motif ${motif}`} />
+  })
+
   on('session.start', async ($, e, next) => {
     const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
 
@@ -139,7 +155,10 @@ export const register: Register = on => {
     if (asked === '') {
       const stored = await $.store.get(MOTIF_KEY)
       const now = isMotif(stored) ? stored : 'kawung'
-      return { text: `Motif sekarang: ${now}. Ganti dengan /batik kawung atau /batik parang.`, isTextDisplayOnly: true }
+      return {
+        text: `Motif sekarang: ${now}. Status: ${lastStatus}. Ganti dengan /batik kawung atau /batik parang.`,
+        isTextDisplayOnly: true,
+      }
     }
 
     if (!isMotif(asked)) {
@@ -149,6 +168,6 @@ export const register: Register = on => {
     await $.store.set(MOTIF_KEY, asked)
     await apply($, asked)
 
-    return { text: `Tema batik sekarang bermotif ${asked}.`, isTextDisplayOnly: true }
+    return { text: `Tema batik sekarang bermotif ${asked}. Status: ${lastStatus}.`, isTextDisplayOnly: true }
   })
 }

@@ -1,0 +1,5 @@
+{
+  "name": "batik",
+  "owner": { "name": "alfisaitama" },
+  "plugins": [{ "name": "batik", "source": "./" }]
+}

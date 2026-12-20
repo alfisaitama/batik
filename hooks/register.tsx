@@ -67,10 +67,21 @@ const scene = (tile: number, art: string) =>
   `<svg viewBox="0 0 48 48" width="${tile}" height="${tile}"><g opacity="0.55">${art}</g></svg>` +
   `</pattern></defs><rect width="600" height="600" fill="${SOGA}"/><rect width="600" height="600" fill="url(#m)"/></svg>`
 
+// Pita tipis bermotif batik di atas kotak prompt, dengan ubin yang sama.
+const strip = (tile: number, art: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 20" width="360" height="20" preserveAspectRatio="xMidYMid slice">` +
+  `<defs><pattern id="s" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse" y="-2">` +
+  `<svg viewBox="0 0 48 48" width="${tile}" height="${tile}"><g opacity="0.8">${art}</g></svg>` +
+  `</pattern></defs><rect width="360" height="20" rx="4" fill="${SOGA}"/><rect width="360" height="20" rx="4" fill="url(#s)"/></svg>`
+
 type Motif = 'kawung' | 'parang'
 const SCENES: Record<Motif, string> = {
   kawung: scene(64, KAWUNG_TILE),
   parang: scene(72, PARANG_TILE),
+}
+const STRIPS: Record<Motif, string> = {
+  kawung: strip(24, KAWUNG_TILE),
+  parang: strip(24, PARANG_TILE),
 }
 const isMotif = (value: unknown): value is Motif => value === 'kawung' || value === 'parang'
 
@@ -99,7 +110,11 @@ const STYLE: ThemeSetArgs['style'] = {
 // Motif yang dipilih disimpan di $.store, jadi berlaku di semua sesi.
 const MOTIF_KEY = 'motif'
 
+// Motif yang sedang dipakai, untuk pita di atas prompt.
+let currentMotif: Motif = 'kawung'
+
 const apply = async ($: EngineInterface, motif: Motif) => {
+  currentMotif = motif
   const base: ThemeSetArgs = { colors: theme, backdrop: { scene: motif, glass: {} } }
   let set
   try {
@@ -119,6 +134,25 @@ const apply = async ($: EngineInterface, motif: Motif) => {
 let lastStatus = 'tema belum dipasang'
 
 export const register: Register = on => {
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    if (e.props.hasSurvey) {
+      return next(e)
+    }
+
+    if (e.surface !== 'desktop' && e.surface !== 'mobile') {
+      const { Text } = $.ui.resolve(e)
+      return <Text color="warning">{'◆ ❖ '.repeat(8)}batik {currentMotif}</Text>
+    }
+
+    const { Box, Svg } = $.ui.resolve(e)
+
+    return (
+      <Box>
+        <Svg source={STRIPS[currentMotif]} alt={`Pita batik motif ${currentMotif}`} height={20} />
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
     const motif = e.props.scene
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || !isMotif(motif)) {
